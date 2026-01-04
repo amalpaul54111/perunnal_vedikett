@@ -315,9 +315,9 @@ void handleFire() {
 void handleStop() {
   isFiring = false;
   
-  // Turn off all channels
+  // Turn off all channels (HIGH = OFF for active LOW relays)
   for (int i = 0; i < channelCount; i++) {
-    digitalWrite(channels[i].gpioPin, LOW);
+    digitalWrite(channels[i].gpioPin, HIGH);
   }
   
   server.send(200, "application/json", "{\"status\":\"stopped\"}");
