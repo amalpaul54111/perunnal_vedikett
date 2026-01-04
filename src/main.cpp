@@ -92,7 +92,7 @@ void setup() {
   Serial.println(" layers");
   
   // Setup WiFi Access Point
-  WiFi.softAP("FiringSystem", "fire12345");
+  WiFi.softAP("FiringSystem", "bahubali2thebeginning");
   IPAddress IP = WiFi.softAPIP();
   Serial.print("AP IP address: ");
   Serial.println(IP);
