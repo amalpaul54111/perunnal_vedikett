@@ -26,20 +26,20 @@ A comprehensive, web-based multi-slave firing system controller for ESP32 that a
 
 ### Recommended GPIO Pins
 
-**CRITICAL SAFETY NOTE**: The following GPIO pins are recommended because they remain in a LOW state during ESP32 boot and restart, preventing accidental firing:
+**CRITICAL SAFETY NOTE**: The following GPIO pins are recommended because they remain in a HIGH state during ESP32 boot and restart, preventing accidental firing with **ACTIVE LOW** relays:
 
 #### Master Device GPIO Pins
 | GPIO Pin | Board Pin | Status | Notes |
 |----------|-----------|--------|-------|
-| **GPIO 4** | D4 | ✅ SAFE | Master Channel 1 |
-| **GPIO 5** | D5 | ✅ SAFE | Master Channel 2 |
-| **GPIO 12** | D12 | ✅ SAFE | Master Channel 3 |
-| **GPIO 13** | D13 | ✅ SAFE | Master Channel 4 |
-| **GPIO 14** | D14 | ✅ SAFE | Master Channel 5 |
-| **GPIO 15** | D15 | ✅ SAFE | Master Channel 6 |
-| **GPIO 18** | D18 | ✅ SAFE | Master Channel 7 |
-| **GPIO 19** | D19 | ✅ SAFE | Master Channel 8 |
-| **GPIO 2** | D2 | ✅ SAFE | Master Channel 9 |
+| **GPIO 16** | D16 | ✅ SAFE | Master Channel 1 |
+| **GPIO 17** | D17 | ✅ SAFE | Master Channel 2 |
+| **GPIO 21** | D21 | ✅ SAFE | Master Channel 3 |
+| **GPIO 23** | D23 | ✅ SAFE | Master Channel 4 |
+| **GPIO 25** | D25 | ✅ SAFE | Master Channel 5 |
+| **GPIO 26** | D26 | ✅ SAFE | Master Channel 6 |
+| **GPIO 27** | D27 | ✅ SAFE | Master Channel 7 |
+| **GPIO 32** | D32 | ✅ SAFE | Master Channel 8 |
+| **GPIO 33** | D33 | ✅ SAFE | Master Channel 9 |
 
 #### Slave Device GPIO Pins
 | GPIO Pin | Board Pin | Status | Notes |
@@ -60,14 +60,17 @@ A comprehensive, web-based multi-slave firing system controller for ESP32 that a
 
 | GPIO Pin | Board Pin | Status | Reason |
 |----------|-----------|--------|--------|
-| GPIO 0 | D0 | ❌ AVOID | Boot mode selection, can be HIGH during boot |
+| GPIO 0 | D0 | ❌ AVOID | Boot mode selection, unpredictable state |
 | GPIO 1 | D1 | ❌ AVOID | Serial TX debugging output |
+| GPIO 2 | D2 | ❌ AVOID | LED pin, can be LOW during boot |
 | GPIO 3 | D3 | ❌ AVOID | Serial RX debugging input |
-| GPIO 5 | D5 | ❌ AVOID | Can be HIGH during boot on some boards |
+| GPIO 4, 5 | D4, D5 | ❌ AVOID | Can be LOW during boot (unsafe for active-low) |
 | GPIO 6-11 | D6-D11 | ❌ AVOID | Connected to flash memory (not usable) |
+| GPIO 12-15 | D12-D15 | ❌ AVOID | Can be LOW during boot (unsafe for active-low) |
+| GPIO 18, 19 | D18, D19 | ❌ AVOID | Can be LOW during boot (unsafe for active-low) |
 | GPIO 22 | D22 | ❌ AVOID | Used by slave devices |
 | GPIO 24 | D24 | ❌ AVOID | Not available on most ESP32 boards |
-| GPIO 34-39 | D34-D39 | ❌ AVOID | Input-only pins |
+| GPIO 34-39 | D34-D39 | ❌ AVOID | Input-only pins (except 34, 35 can be used) |
 
 ### Firing Circuit Requirements
 

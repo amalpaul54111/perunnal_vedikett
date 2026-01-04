@@ -24,8 +24,8 @@ struct MasterConfig {
 
 MasterConfig config;
 
-// Master GPIO pins (different from slaves to avoid conflicts)
-const int MASTER_GPIO_PINS[] = {4, 5, 12, 13, 14, 15, 18, 19, 2};
+// Master GPIO pins (using same safe pins as slaves for active-low relay compatibility)
+const int MASTER_GPIO_PINS[] = {16, 17, 21, 23, 25, 26, 27, 32, 33};
 const int MASTER_GPIO_COUNT = 9;
 
 bool isFiring = false;
