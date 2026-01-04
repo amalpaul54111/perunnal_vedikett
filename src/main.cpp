@@ -4,7 +4,7 @@
 #include <LittleFS.h>
 #include <HTTPClient.h>
 
-#define MAX_CHANNELS 16
+#define MAX_CHANNELS 17
 #define MAX_LAYERS 32
 
 struct Channel {
@@ -44,6 +44,8 @@ void initializeChannels();
 void loadConfiguration();
 void saveConfiguration();
 void setDefaultConfiguration();
+void loadChannels();
+void saveChannels();
 void setupWebServer();
 void handleFiringSequence();
 void handleRoot();
@@ -74,6 +76,9 @@ void setup() {
   Serial.print("Initialized ");
   Serial.print(channelCount);
   Serial.println(" channels");
+  
+  // Load channel configuration
+  loadChannels();
   
   // Load configuration
   loadConfiguration();
@@ -107,7 +112,8 @@ void initializeChannels() {
   for (int i = 0; i < SAFE_GPIO_COUNT && i < MAX_CHANNELS; i++) {
     channels[i].gpioPin = SAFE_GPIO_PINS[i];
     channels[i].enabled = false;
-    channels[i].name = "";
+    channels[i].name = "Channel ";
+    channels[i].name += String(i + 1);
     pinMode(channels[i].gpioPin, OUTPUT);
     digitalWrite(channels[i].gpioPin, LOW);
   }
@@ -200,7 +206,7 @@ void handleSaveConfig() {
 }
 
 void handleGetChannels() {
-  StaticJsonDocument<1024> doc;
+  StaticJsonDocument<2048> doc;
   JsonArray channelArray = doc.createNestedArray("channels");
   
   for (int i = 0; i < channelCount; i++) {
@@ -231,6 +237,9 @@ void handleUpdateChannels() {
     channels[i].enabled = channel["enabled"];
     channels[i].name = channel["name"].as<String>();
   }
+  
+  // Save channel data to file
+  saveChannels();
   
   server.send(200, "application/json", "{\"status\":\"updated\"}");
 }
@@ -425,4 +434,67 @@ String getIndexHTML() {
   String content = file.readString();
   file.close();
   return content;
+}
+
+void saveChannels() {
+  File file = LittleFS.open("/channels.json", "w");
+  if (!file) {
+    Serial.println("Failed to open channels file for writing");
+    return;
+  }
+  
+  StaticJsonDocument<2048> doc;
+  JsonArray channelArray = doc.createNestedArray("channels");
+  
+  for (int i = 0; i < channelCount; i++) {
+    JsonObject channel = channelArray.createNestedObject();
+    channel["id"] = i;
+    channel["gpioPin"] = channels[i].gpioPin;
+    channel["enabled"] = channels[i].enabled;
+    channel["name"] = channels[i].name;
+  }
+  
+  String jsonString;
+  serializeJson(doc, jsonString);
+  file.print(jsonString);
+  file.close();
+}
+
+void loadChannels() {
+  File file = LittleFS.open("/channels.json", "r");
+  if (!file) {
+    Serial.println("No channels file found, using defaults");
+    return;
+  }
+  
+  String content = file.readString();
+  file.close();
+  
+  StaticJsonDocument<2048> doc;
+  if (deserializeJson(doc, content) != DeserializationError::Ok) {
+    Serial.println("Failed to parse channels file, using defaults");
+    LittleFS.remove("/channels.json");
+    return;
+  }
+  
+  JsonArray channelArray = doc["channels"];
+  
+  // If file has wrong number of channels, delete it and start fresh
+  if (channelArray.size() != channelCount) {
+    Serial.print("Channels file has wrong count, deleting old file");
+    LittleFS.remove("/channels.json");
+    return;
+  }
+  
+  // Load channel data
+  for (int i = 0; i < channelArray.size() && i < channelCount; i++) {
+    JsonObject channel = channelArray[i];
+    channels[i].enabled = channel["enabled"] | false;
+    if (channel["name"].is<String>()) {
+      channels[i].name = channel["name"].as<String>();
+    } else {
+      channels[i].name = "Channel ";
+      channels[i].name += String(i + 1);
+    }
+  }
 }

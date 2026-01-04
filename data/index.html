@@ -331,6 +331,20 @@
         .remove-layer-btn:hover {
             background: #c82333;
         }
+        
+        .add-channel-select {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 4px;
+            padding: 4px 8px;
+            font-size: 0.9em;
+            margin-left: 10px;
+            cursor: pointer;
+        }
+        
+        .add-channel-select:hover {
+            border-color: #007bff;
+        }
     </style>
 </head>
 <body>
@@ -409,14 +423,19 @@
             grid.innerHTML = '';
             
             channels.channels.forEach((channel, index) => {
+                // Skip undefined channels
+                if (!channel || channel.gpioPin === undefined) {
+                    return;
+                }
+                
                 const card = document.createElement('div');
                 card.className = `channel-card ${channel.enabled ? 'enabled' : ''}`;
                 card.innerHTML = `
                     <div class="channel-header">
-                        <span class="channel-name">${channel.name}</span>
+                        <span class="channel-name">${channel.name || 'Channel ' + (index + 1)}</span>
                         <span class="gpio-pin">GPIO ${channel.gpioPin}</span>
                     </div>
-                    <input type="text" value="${channel.name}" placeholder="Channel name" 
+                    <input type="text" value="${channel.name || ''}" placeholder="Channel name" 
                            onchange="updateChannelName(${index}, this.value)">
                     <label class="toggle-switch">
                         <input type="checkbox" ${channel.enabled ? 'checked' : ''} 
@@ -454,6 +473,14 @@
                             const channel = channels.channels[channelId];
                             return channel ? `<span class="channel-tag" onclick="toggleChannelInLayer(${index}, ${channelId})">${channel.name}</span>` : '';
                         }).join('')}
+                        <select class="add-channel-select" onchange="addChannelToLayer(${index}, this.value); this.value='';">
+                            <option value="">+ Add Channel</option>
+                            ${channels.channels.filter((channel, channelId) => 
+                                channel && !layer.channels.includes(channelId)
+                            ).map((channel, channelId) => 
+                                `<option value="${channelId}">${channel.name} (GPIO ${channel.gpioPin})</option>`
+                            ).join('')}
+                        </select>
                     </div>
                 `;
                 
@@ -564,6 +591,16 @@
             }
             
             renderLayers();
+        }
+
+        function addChannelToLayer(layerIndex, channelId) {
+            if (channelId === '') return;
+            
+            const layer = config.layers[layerIndex];
+            if (!layer.channels.includes(parseInt(channelId))) {
+                layer.channels.push(parseInt(channelId));
+                renderLayers();
+            }
         }
 
         function updateSafetyUI() {
