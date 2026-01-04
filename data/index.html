@@ -375,6 +375,11 @@
                     </label>
                     <span id="safetyStatus">ENABLED</span>
                 </div>
+                <div class="safety-toggle">
+                    <label for="globalDuration">Global Relay Duration:</label>
+                    <input type="number" id="globalDuration" value="1000" min="100" max="10000" step="100" style="width: 80px; padding: 5px; border: 1px solid #ddd; border-radius: 4px;">
+                    <span>ms</span>
+                </div>
                 <div class="layers-container" id="layersContainer"></div>
                 <button class="add-layer-btn" onclick="addLayer()">+ Add Layer</button>
             </div>
@@ -397,6 +402,7 @@
             layers: [],
             layerCount: 0,
             globalDelay: 1000,
+            globalOnDuration: 1000,
             safetyEnabled: true
         };
         let isFiring = false;
@@ -418,6 +424,7 @@
                 config = await response.json();
                 renderLayers();
                 updateSafetyUI();
+                updateGlobalDurationUI();
             } catch (error) {
                 console.error('Error loading configuration:', error);
             }
@@ -622,10 +629,19 @@
             safetyStatus.style.color = config.safetyEnabled ? '#dc3545' : '#28a745';
         }
 
+        function updateGlobalDurationUI() {
+            const globalDurationInput = document.getElementById('globalDuration');
+            globalDurationInput.value = config.globalOnDuration || 1000;
+        }
+
         document.getElementById('safetySwitch').addEventListener('change', function() {
             config.safetyEnabled = this.checked;
             updateSafetyUI();
             updateStatus();
+        });
+
+        document.getElementById('globalDuration').addEventListener('change', function() {
+            config.globalOnDuration = parseInt(this.value);
         });
 
         async function saveConfiguration() {

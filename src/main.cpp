@@ -23,6 +23,7 @@ struct FiringConfig {
   Layer layers[MAX_LAYERS];
   int layerCount;
   int globalDelay;
+  int globalOnDuration;
   bool safetyEnabled;
 };
 
@@ -180,6 +181,7 @@ void handleGetConfig() {
   
   doc["layerCount"] = config.layerCount;
   doc["globalDelay"] = config.globalDelay;
+  doc["globalOnDuration"] = config.globalOnDuration;
   doc["safetyEnabled"] = config.safetyEnabled;
   
   JsonArray layers = doc.createNestedArray("layers");
@@ -208,12 +210,18 @@ void handleSaveConfig() {
   
   config.layerCount = doc["layerCount"] | 1; // Default to 1
   config.globalDelay = doc["globalDelay"] | 1000; // Default to 1000ms
+  config.globalOnDuration = doc["globalOnDuration"] | 1000; // Default to 1000ms
   config.safetyEnabled = doc["safetyEnabled"] | true; // Default to enabled
   
   // Validate layerCount
   if (config.layerCount <= 0 || config.layerCount > MAX_LAYERS) {
     server.send(400, "application/json", "{\"error\":\"Invalid layerCount\"}");
     return;
+  }
+  
+  // Validate global on duration
+  if (config.globalOnDuration < 100 || config.globalOnDuration > 10000) {
+    config.globalOnDuration = 1000; // Reset to safe default
   }
   
   JsonArray layers = doc["layers"];
@@ -333,11 +341,14 @@ void handleNotFound() {
 void handleFiringSequence() {
   static unsigned long lastLayerTime = 0;
   static bool firstRun = true;
+  static bool layerActive = false;
+  static unsigned long layerOnTime = 0;
   
-  // Initialize lastLayerTime on first run
+  // Initialize on first run
   if (firstRun) {
     lastLayerTime = millis();
     firstRun = false;
+    layerActive = false;
   }
   
   if (currentLayer >= config.layerCount) {
@@ -345,6 +356,7 @@ void handleFiringSequence() {
     isFiring = false;
     currentLayer = 0;
     firstRun = true; // Reset for next firing sequence
+    layerActive = false;
     
     // Turn off all channels (HIGH = OFF for active LOW relays)
     for (int i = 0; i < channelCount; i++) {
@@ -354,7 +366,8 @@ void handleFiringSequence() {
     return;
   }
   
-  if (millis() - lastLayerTime >= (unsigned long)config.layers[currentLayer].delayMs) {
+  // If layer is not active, turn it on immediately
+  if (!layerActive) {
     // Turn off previous layer channels (HIGH = OFF for active LOW relays)
     if (currentLayer > 0) {
       Serial.print("Turning OFF Layer ");
@@ -375,36 +388,51 @@ void handleFiringSequence() {
     // Turn on current layer channels (LOW = ON for active LOW relays)
     Serial.print("Turning ON Layer ");
     Serial.print(currentLayer + 1);
-    Serial.print(" channels (");
+    Serial.print(" channels (duration: ");
+    Serial.print(config.globalOnDuration);
+    Serial.print("ms, delay to next: ");
     Serial.print(config.layers[currentLayer].delayMs);
     Serial.print("ms): ");
-    Serial.print("Channel count: ");
-    Serial.print(config.layers[currentLayer].channelCount);
-    Serial.print(" -> ");
     for (int i = 0; i < config.layers[currentLayer].channelCount; i++) {
       int channelId = config.layers[currentLayer].channels[i];
-      Serial.print("ID[");
-      Serial.print(channelId);
-      Serial.print("]");
-      Serial.print("enabled[");
-      Serial.print(channels[channelId].enabled);
-      Serial.print("]");
       if (channelId >= 0 && channelId < channelCount && channels[channelId].enabled) {
         Serial.print("GPIO ");
         Serial.print(channels[channelId].gpioPin);
         Serial.print(" ");
         digitalWrite(channels[channelId].gpioPin, LOW);
-      } else {
-        Serial.print("(invalid)");
-        Serial.print("reason:");
-        if (channelId < 0) Serial.print("negative ");
-        if (channelId >= channelCount) Serial.print("out_of_range ");
-        if (!channels[channelId].enabled) Serial.print("disabled ");
       }
     }
     Serial.println(" (ON)");
     
-    lastLayerTime = millis();
+    layerActive = true;
+    layerOnTime = millis();
+    return;
+  }
+  
+  // If layer is active, check if it's time to turn it off
+  if (layerActive && (millis() - layerOnTime >= (unsigned long)config.globalOnDuration)) {
+    // Turn off current layer channels (HIGH = OFF for active LOW relays)
+    Serial.print("Turning OFF Layer ");
+    Serial.print(currentLayer + 1);
+    Serial.print(" channels: ");
+    for (int i = 0; i < config.layers[currentLayer].channelCount; i++) {
+      int channelId = config.layers[currentLayer].channels[i];
+      if (channelId >= 0 && channelId < channelCount && channels[channelId].enabled) {
+        Serial.print("GPIO ");
+        Serial.print(channels[channelId].gpioPin);
+        Serial.print(" ");
+        digitalWrite(channels[channelId].gpioPin, HIGH);
+      }
+    }
+    Serial.println(" (OFF)");
+    
+    layerActive = false;
+    lastLayerTime = millis(); // Start delay timer
+    return;
+  }
+  
+  // If layer is off and delay has passed, move to next layer
+  if (!layerActive && (millis() - lastLayerTime >= (unsigned long)config.layers[currentLayer].delayMs)) {
     currentLayer++;
   }
 }
@@ -419,6 +447,7 @@ void saveConfiguration() {
   StaticJsonDocument<2048> doc;
   doc["layerCount"] = config.layerCount;
   doc["globalDelay"] = config.globalDelay;
+  doc["globalOnDuration"] = config.globalOnDuration;
   doc["safetyEnabled"] = config.safetyEnabled;
   
   JsonArray layers = doc.createNestedArray("layers");
@@ -457,6 +486,7 @@ void loadConfiguration() {
   
   config.layerCount = doc["layerCount"] | 1; // Default to 1 if missing
   config.globalDelay = doc["globalDelay"] | 1000; // Default to 1000ms
+  config.globalOnDuration = doc["globalOnDuration"] | 1000; // Default to 1000ms
   config.safetyEnabled = doc["safetyEnabled"] | true; // Default to enabled
   
   // Validate layerCount
@@ -464,6 +494,12 @@ void loadConfiguration() {
     Serial.println("Invalid layerCount in config, using defaults");
     setDefaultConfiguration();
     return;
+  }
+  
+  // Validate global on duration
+  if (config.globalOnDuration < 100 || config.globalOnDuration > 10000) {
+    Serial.println("Invalid global on duration value, using default");
+    config.globalOnDuration = 1000;
   }
   
   JsonArray layers = doc["layers"];
@@ -495,6 +531,7 @@ void loadConfiguration() {
 void setDefaultConfiguration() {
   config.layerCount = 1;
   config.globalDelay = 1000;
+  config.globalOnDuration = 1000;
   config.safetyEnabled = true;
   config.layers[0].delayMs = 1000;
   config.layers[0].channelCount = 0;
