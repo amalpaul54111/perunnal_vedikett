@@ -341,14 +341,15 @@ void handleNotFound() {
 void handleFiringSequence() {
   static unsigned long lastLayerTime = 0;
   static bool firstRun = true;
-  static bool layerActive = false;
-  static unsigned long layerOnTime = 0;
+  static enum { LAYER_OFF, LAYER_ON, LAYER_DELAY } layerState = LAYER_OFF;
+  static unsigned long stateStartTime = 0;
   
   // Initialize on first run
   if (firstRun) {
     lastLayerTime = millis();
     firstRun = false;
-    layerActive = false;
+    layerState = LAYER_OFF;
+    stateStartTime = millis();
   }
   
   if (currentLayer >= config.layerCount) {
@@ -356,7 +357,7 @@ void handleFiringSequence() {
     isFiring = false;
     currentLayer = 0;
     firstRun = true; // Reset for next firing sequence
-    layerActive = false;
+    layerState = LAYER_OFF;
     
     // Turn off all channels (HIGH = OFF for active LOW relays)
     for (int i = 0; i < channelCount; i++) {
@@ -366,74 +367,77 @@ void handleFiringSequence() {
     return;
   }
   
-  // If layer is not active, turn it on immediately
-  if (!layerActive) {
-    // Turn off previous layer channels (HIGH = OFF for active LOW relays)
-    if (currentLayer > 0) {
-      Serial.print("Turning OFF Layer ");
-      Serial.print(currentLayer);
-      Serial.print(" channels: ");
-      for (int i = 0; i < config.layers[currentLayer - 1].channelCount; i++) {
-        int channelId = config.layers[currentLayer - 1].channels[i];
+  switch (layerState) {
+    case LAYER_OFF:
+      // Turn off previous layer channels (HIGH = OFF for active LOW relays)
+      if (currentLayer > 0) {
+        Serial.print("Turning OFF Layer ");
+        Serial.print(currentLayer);
+        Serial.print(" channels: ");
+        for (int i = 0; i < config.layers[currentLayer - 1].channelCount; i++) {
+          int channelId = config.layers[currentLayer - 1].channels[i];
+          if (channelId >= 0 && channelId < channelCount && channels[channelId].enabled) {
+            Serial.print("GPIO ");
+            Serial.print(channels[channelId].gpioPin);
+            Serial.print(" ");
+            digitalWrite(channels[channelId].gpioPin, HIGH);
+          }
+        }
+        Serial.println(" (OFF)");
+      }
+      
+      // Turn on current layer channels (LOW = ON for active LOW relays)
+      Serial.print("Turning ON Layer ");
+      Serial.print(currentLayer + 1);
+      Serial.print(" channels (duration: ");
+      Serial.print(config.globalOnDuration);
+      Serial.print("ms, delay to next: ");
+      Serial.print(config.layers[currentLayer].delayMs);
+      Serial.print("ms): ");
+      for (int i = 0; i < config.layers[currentLayer].channelCount; i++) {
+        int channelId = config.layers[currentLayer].channels[i];
         if (channelId >= 0 && channelId < channelCount && channels[channelId].enabled) {
           Serial.print("GPIO ");
           Serial.print(channels[channelId].gpioPin);
           Serial.print(" ");
-          digitalWrite(channels[channelId].gpioPin, HIGH);
+          digitalWrite(channels[channelId].gpioPin, LOW);
         }
       }
-      Serial.println(" (OFF)");
-    }
-    
-    // Turn on current layer channels (LOW = ON for active LOW relays)
-    Serial.print("Turning ON Layer ");
-    Serial.print(currentLayer + 1);
-    Serial.print(" channels (duration: ");
-    Serial.print(config.globalOnDuration);
-    Serial.print("ms, delay to next: ");
-    Serial.print(config.layers[currentLayer].delayMs);
-    Serial.print("ms): ");
-    for (int i = 0; i < config.layers[currentLayer].channelCount; i++) {
-      int channelId = config.layers[currentLayer].channels[i];
-      if (channelId >= 0 && channelId < channelCount && channels[channelId].enabled) {
-        Serial.print("GPIO ");
-        Serial.print(channels[channelId].gpioPin);
-        Serial.print(" ");
-        digitalWrite(channels[channelId].gpioPin, LOW);
+      Serial.println(" (ON)");
+      
+      layerState = LAYER_ON;
+      stateStartTime = millis();
+      break;
+      
+    case LAYER_ON:
+      if (millis() - stateStartTime >= (unsigned long)config.globalOnDuration) {
+        // Turn off current layer channels (HIGH = OFF for active LOW relays)
+        Serial.print("Turning OFF Layer ");
+        Serial.print(currentLayer + 1);
+        Serial.print(" channels: ");
+        for (int i = 0; i < config.layers[currentLayer].channelCount; i++) {
+          int channelId = config.layers[currentLayer].channels[i];
+          if (channelId >= 0 && channelId < channelCount && channels[channelId].enabled) {
+            Serial.print("GPIO ");
+            Serial.print(channels[channelId].gpioPin);
+            Serial.print(" ");
+            digitalWrite(channels[channelId].gpioPin, HIGH);
+          }
+        }
+        Serial.println(" (OFF)");
+        
+        layerState = LAYER_DELAY;
+        stateStartTime = millis();
       }
-    }
-    Serial.println(" (ON)");
-    
-    layerActive = true;
-    layerOnTime = millis();
-    return;
-  }
-  
-  // If layer is active, check if it's time to turn it off
-  if (layerActive && (millis() - layerOnTime >= (unsigned long)config.globalOnDuration)) {
-    // Turn off current layer channels (HIGH = OFF for active LOW relays)
-    Serial.print("Turning OFF Layer ");
-    Serial.print(currentLayer + 1);
-    Serial.print(" channels: ");
-    for (int i = 0; i < config.layers[currentLayer].channelCount; i++) {
-      int channelId = config.layers[currentLayer].channels[i];
-      if (channelId >= 0 && channelId < channelCount && channels[channelId].enabled) {
-        Serial.print("GPIO ");
-        Serial.print(channels[channelId].gpioPin);
-        Serial.print(" ");
-        digitalWrite(channels[channelId].gpioPin, HIGH);
+      break;
+      
+    case LAYER_DELAY:
+      if (millis() - stateStartTime >= (unsigned long)config.layers[currentLayer].delayMs) {
+        currentLayer++;
+        layerState = LAYER_OFF;
+        stateStartTime = millis();
       }
-    }
-    Serial.println(" (OFF)");
-    
-    layerActive = false;
-    lastLayerTime = millis(); // Start delay timer
-    return;
-  }
-  
-  // If layer is off and delay has passed, move to next layer
-  if (!layerActive && (millis() - lastLayerTime >= (unsigned long)config.layers[currentLayer].delayMs)) {
-    currentLayer++;
+      break;
   }
 }
 
