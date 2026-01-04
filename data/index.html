@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ESP32 Firing System Controller</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+        
+        .main-content {
+            padding: 30px;
+        }
+        
+        .section {
+            margin-bottom: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            border: 1px solid #e9ecef;
+        }
+        
+        .section h2 {
+            color: #333;
+            margin-bottom: 20px;
+            font-size: 1.5em;
+        }
+        
+        .channels-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        
+        .channel-card {
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            border: 2px solid #e9ecef;
+            transition: all 0.3s ease;
+        }
+        
+        .channel-card.enabled {
+            border-color: #28a745;
+            background: #f8fff9;
+        }
+        
+        .channel-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+        
+        .channel-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        
+        .channel-name {
+            font-weight: bold;
+            color: #333;
+        }
+        
+        .gpio-pin {
+            background: #6c757d;
+            color: white;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.8em;
+        }
+        
+        .toggle-switch {
+            position: relative;
+            width: 50px;
+            height: 24px;
+            margin-top: 10px;
+        }
+        
+        .toggle-switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 24px;
+        }
+        
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        
+        input:checked + .slider {
+            background-color: #28a745;
+        }
+        
+        input:checked + .slider:before {
+            transform: translateX(26px);
+        }
+        
+        .layers-container {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        
+        .layer {
+            background: #f8f9fa;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 15px;
+            cursor: move;
+            transition: all 0.3s ease;
+        }
+        
+        .layer.dragging {
+            opacity: 0.5;
+            transform: rotate(2deg);
+        }
+        
+        .layer.drag-over {
+            border-color: #007bff;
+            background: #e7f3ff;
+        }
+        
+        .layer-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        
+        .layer-title {
+            font-weight: bold;
+            color: #333;
+        }
+        
+        .layer-delay {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .layer-delay input {
+            width: 80px;
+            padding: 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        
+        .layer-channels {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 10px;
+        }
+        
+        .channel-tag {
+            background: #007bff;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 0.8em;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        
+        .channel-tag:hover {
+            background: #0056b3;
+            transform: scale(1.05);
+        }
+        
+        .controls {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin: 30px 0;
+        }
+        
+        .btn {
+            padding: 12px 30px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1.1em;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .btn-fire {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%);
+            color: white;
+        }
+        
+        .btn-fire:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(238, 90, 36, 0.3);
+        }
+        
+        .btn-stop {
+            background: linear-gradient(135deg, #6c757d 0%, #495057 100%);
+            color: white;
+        }
+        
+        .btn-stop:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(108, 117, 125, 0.3);
+        }
+        
+        .btn-save {
+            background: linear-gradient(135deg, #28a745 0%, #20c997 100%);
+            color: white;
+        }
+        
+        .btn-save:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(40, 167, 69, 0.3);
+        }
+        
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+        
+        .status-bar {
+            background: #343a40;
+            color: white;
+            padding: 15px;
+            text-align: center;
+            font-weight: bold;
+        }
+        
+        .status-bar.firing {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%);
+            animation: pulse 1s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.8; }
+            100% { opacity: 1; }
+        }
+        
+        .safety-toggle {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        .safety-toggle .toggle-switch {
+            margin: 0;
+        }
+        
+        .add-layer-btn {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-top: 15px;
+        }
+        
+        .add-layer-btn:hover {
+            background: #0056b3;
+        }
+        
+        .remove-layer-btn {
+            background: #dc3545;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.8em;
+        }
+        
+        .remove-layer-btn:hover {
+            background: #c82333;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🔥 ESP32 Firing System Controller</h1>
+            <p>Configure and control your firing sequences</p>
+        </div>
+        
+        <div class="main-content">
+            <div class="section">
+                <h2>🔧 Channel Configuration</h2>
+                <div class="channels-grid" id="channelsGrid"></div>
+            </div>
+            
+            <div class="section">
+                <h2>⏱️ Firing Sequence</h2>
+                <div class="safety-toggle">
+                    <label for="safetySwitch">Safety Lock:</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="safetySwitch" checked>
+                        <span class="slider"></span>
+                    </label>
+                    <span id="safetyStatus">ENABLED</span>
+                </div>
+                <div class="layers-container" id="layersContainer"></div>
+                <button class="add-layer-btn" onclick="addLayer()">+ Add Layer</button>
+            </div>
+            
+            <div class="controls">
+                <button class="btn btn-fire" id="fireBtn" onclick="startFiring()">🔥 FIRE</button>
+                <button class="btn btn-stop" id="stopBtn" onclick="stopFiring()">⏹️ STOP</button>
+                <button class="btn btn-save" onclick="saveConfiguration()">💾 SAVE</button>
+            </div>
+        </div>
+        
+        <div class="status-bar" id="statusBar">
+            System Ready - Safety Lock ENABLED
+        </div>
+    </div>
+
+    <script>
+        let channels = [];
+        let config = {
+            layers: [],
+            layerCount: 0,
+            globalDelay: 1000,
+            safetyEnabled: true
+        };
+        let isFiring = false;
+        let draggedLayer = null;
+
+        async function loadChannels() {
+            try {
+                const response = await fetch('/channels');
+                channels = await response.json();
+                renderChannels();
+            } catch (error) {
+                console.error('Error loading channels:', error);
+            }
+        }
+
+        async function loadConfiguration() {
+            try {
+                const response = await fetch('/config');
+                config = await response.json();
+                renderLayers();
+                updateSafetyUI();
+            } catch (error) {
+                console.error('Error loading configuration:', error);
+            }
+        }
+
+        function renderChannels() {
+            const grid = document.getElementById('channelsGrid');
+            grid.innerHTML = '';
+            
+            channels.channels.forEach((channel, index) => {
+                const card = document.createElement('div');
+                card.className = `channel-card ${channel.enabled ? 'enabled' : ''}`;
+                card.innerHTML = `
+                    <div class="channel-header">
+                        <span class="channel-name">${channel.name}</span>
+                        <span class="gpio-pin">GPIO ${channel.gpioPin}</span>
+                    </div>
+                    <input type="text" value="${channel.name}" placeholder="Channel name" 
+                           onchange="updateChannelName(${index}, this.value)">
+                    <label class="toggle-switch">
+                        <input type="checkbox" ${channel.enabled ? 'checked' : ''} 
+                               onchange="toggleChannel(${index}, this.checked)">
+                        <span class="slider"></span>
+                    </label>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        function renderLayers() {
+            const container = document.getElementById('layersContainer');
+            container.innerHTML = '';
+            
+            config.layers.forEach((layer, index) => {
+                const layerDiv = document.createElement('div');
+                layerDiv.className = 'layer';
+                layerDiv.draggable = true;
+                layerDiv.dataset.layerIndex = index;
+                
+                layerDiv.innerHTML = `
+                    <div class="layer-header">
+                        <span class="layer-title">Layer ${index + 1}</span>
+                        <div class="layer-delay">
+                            <label>Delay:</label>
+                            <input type="number" value="${layer.delayMs}" min="0" step="100"
+                                   onchange="updateLayerDelay(${index}, this.value)">
+                            <span>ms</span>
+                            <button class="remove-layer-btn" onclick="removeLayer(${index})">Remove</button>
+                        </div>
+                    </div>
+                    <div class="layer-channels">
+                        ${layer.channels.map(channelId => {
+                            const channel = channels.channels[channelId];
+                            return channel ? `<span class="channel-tag" onclick="toggleChannelInLayer(${index}, ${channelId})">${channel.name}</span>` : '';
+                        }).join('')}
+                    </div>
+                `;
+                
+                // Add drag and drop event listeners
+                layerDiv.addEventListener('dragstart', handleDragStart);
+                layerDiv.addEventListener('dragend', handleDragEnd);
+                layerDiv.addEventListener('dragover', handleDragOver);
+                layerDiv.addEventListener('drop', handleDrop);
+                layerDiv.addEventListener('dragenter', handleDragEnter);
+                layerDiv.addEventListener('dragleave', handleDragLeave);
+                
+                container.appendChild(layerDiv);
+            });
+        }
+
+        function handleDragStart(e) {
+            draggedLayer = this;
+            this.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/html', this.innerHTML);
+        }
+
+        function handleDragEnd(e) {
+            this.classList.remove('dragging');
+            
+            const allLayers = document.querySelectorAll('.layer');
+            allLayers.forEach(layer => {
+                layer.classList.remove('drag-over');
+            });
+        }
+
+        function handleDragOver(e) {
+            if (e.preventDefault) {
+                e.preventDefault();
+            }
+            e.dataTransfer.dropEffect = 'move';
+            return false;
+        }
+
+        function handleDragEnter(e) {
+            this.classList.add('drag-over');
+        }
+
+        function handleDragLeave(e) {
+            this.classList.remove('drag-over');
+        }
+
+        function handleDrop(e) {
+            if (e.stopPropagation) {
+                e.stopPropagation();
+            }
+            
+            if (draggedLayer !== this) {
+                const draggedIndex = parseInt(draggedLayer.dataset.layerIndex);
+                const targetIndex = parseInt(this.dataset.layerIndex);
+                
+                // Swap layers in the config
+                const temp = config.layers[draggedIndex];
+                config.layers[draggedIndex] = config.layers[targetIndex];
+                config.layers[targetIndex] = temp;
+                
+                renderLayers();
+            }
+            
+            return false;
+        }
+
+        function toggleChannel(index, enabled) {
+            channels.channels[index].enabled = enabled;
+            const card = document.querySelectorAll('.channel-card')[index];
+            card.classList.toggle('enabled', enabled);
+        }
+
+        function updateChannelName(index, name) {
+            channels.channels[index].name = name;
+        }
+
+        function updateLayerDelay(layerIndex, delay) {
+            config.layers[layerIndex].delayMs = parseInt(delay);
+        }
+
+        function addLayer() {
+            const newLayer = {
+                channels: [],
+                delayMs: 1000
+            };
+            config.layers.push(newLayer);
+            config.layerCount = config.layers.length;
+            renderLayers();
+        }
+
+        function removeLayer(index) {
+            if (config.layers.length > 1) {
+                config.layers.splice(index, 1);
+                config.layerCount = config.layers.length;
+                renderLayers();
+            }
+        }
+
+        function toggleChannelInLayer(layerIndex, channelId) {
+            const layer = config.layers[layerIndex];
+            const channelIndex = layer.channels.indexOf(channelId);
+            
+            if (channelIndex > -1) {
+                layer.channels.splice(channelIndex, 1);
+            } else {
+                layer.channels.push(channelId);
+            }
+            
+            renderLayers();
+        }
+
+        function updateSafetyUI() {
+            const safetySwitch = document.getElementById('safetySwitch');
+            const safetyStatus = document.getElementById('safetyStatus');
+            
+            safetySwitch.checked = config.safetyEnabled;
+            safetyStatus.textContent = config.safetyEnabled ? 'ENABLED' : 'DISABLED';
+            safetyStatus.style.color = config.safetyEnabled ? '#dc3545' : '#28a745';
+        }
+
+        document.getElementById('safetySwitch').addEventListener('change', function() {
+            config.safetyEnabled = this.checked;
+            updateSafetyUI();
+            updateStatus();
+        });
+
+        async function saveConfiguration() {
+            try {
+                // Update channel configuration
+                await fetch('/channels', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(channels)
+                });
+                
+                // Save firing configuration
+                await fetch('/config', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(config)
+                });
+                
+                alert('Configuration saved successfully!');
+            } catch (error) {
+                console.error('Error saving configuration:', error);
+                alert('Error saving configuration');
+            }
+        }
+
+        async function startFiring() {
+            if (config.safetyEnabled) {
+                alert('Safety lock is enabled! Disable safety to start firing.');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/fire', {
+                    method: 'POST'
+                });
+                
+                if (response.ok) {
+                    isFiring = true;
+                    updateStatus();
+                    startStatusPolling();
+                } else {
+                    const error = await response.json();
+                    alert(error.error || 'Error starting firing sequence');
+                }
+            } catch (error) {
+                console.error('Error starting firing:', error);
+                alert('Error starting firing sequence');
+            }
+        }
+
+        async function stopFiring() {
+            try {
+                await fetch('/stop', {
+                    method: 'POST'
+                });
+                
+                isFiring = false;
+                updateStatus();
+                stopStatusPolling();
+            } catch (error) {
+                console.error('Error stopping firing:', error);
+            }
+        }
+
+        async function checkStatus() {
+            try {
+                const response = await fetch('/status');
+                const status = await response.json();
+                
+                isFiring = status.isFiring;
+                updateStatus();
+                
+                if (!isFiring) {
+                    stopStatusPolling();
+                }
+            } catch (error) {
+                console.error('Error checking status:', error);
+            }
+        }
+
+        function updateStatus() {
+            const statusBar = document.getElementById('statusBar');
+            const fireBtn = document.getElementById('fireBtn');
+            const stopBtn = document.getElementById('stopBtn');
+            
+            if (isFiring) {
+                statusBar.textContent = '🔥 FIRING SEQUENCE IN PROGRESS';
+                statusBar.className = 'status-bar firing';
+                fireBtn.disabled = true;
+                stopBtn.disabled = false;
+            } else {
+                if (config.safetyEnabled) {
+                    statusBar.textContent = 'System Ready - Safety Lock ENABLED';
+                    statusBar.className = 'status-bar';
+                } else {
+                    statusBar.textContent = 'System Ready - Safety Lock DISABLED';
+                    statusBar.className = 'status-bar';
+                }
+                fireBtn.disabled = config.safetyEnabled;
+                stopBtn.disabled = true;
+            }
+        }
+
+        let statusPollingInterval = null;
+
+        function startStatusPolling() {
+            statusPollingInterval = setInterval(checkStatus, 1000);
+        }
+
+        function stopStatusPolling() {
+            if (statusPollingInterval) {
+                clearInterval(statusPollingInterval);
+                statusPollingInterval = null;
+            }
+        }
+
+        // Initialize the application
+        async function init() {
+            await loadChannels();
+            await loadConfiguration();
+            updateStatus();
+            
+            // Start status polling
+            setInterval(checkStatus, 5000);
+        }
+
+        // Start the application when the page loads
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
