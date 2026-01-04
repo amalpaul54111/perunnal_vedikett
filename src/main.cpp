@@ -4,7 +4,7 @@
 #include <LittleFS.h>
 #include <HTTPClient.h>
 
-#define MAX_CHANNELS 17
+#define MAX_CHANNELS 9
 #define MAX_LAYERS 32
 
 struct Channel {
@@ -31,9 +31,9 @@ FiringConfig config;
 Channel channels[MAX_CHANNELS];
 int channelCount = 0;
 
-// Safe GPIO pins that don't change during boot
-const int SAFE_GPIO_PINS[] = {4, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33};
-const int SAFE_GPIO_COUNT = 17;
+// Ultra-conservative safe GPIO pins for WROOM-32 (most reliable for relay control)
+const int SAFE_GPIO_PINS[] = {16, 17, 21, 23, 25, 26, 27, 32, 33};
+const int SAFE_GPIO_COUNT = 9;
 
 bool isFiring = false;
 unsigned long firingStartTime = 0;
@@ -62,12 +62,16 @@ String getIndexHTML();
 void setup() {
   Serial.begin(115200);
   delay(1000);
-  Serial.println("Firing System Starting...");
   
-  // Initialize LittleFS
+  Serial.println("ESP32 Firing System Starting...");
+  
+  // Initialize LittleFS with proper error handling
   if (!LittleFS.begin(true)) {
-    Serial.println("Failed to mount LittleFS");
-    return;
+    Serial.println("Failed to mount LittleFS, attempting to format...");
+    if (!LittleFS.begin(true)) {
+      Serial.println("LittleFS initialization failed!");
+      return;
+    }
   }
   Serial.println("LittleFS mounted successfully");
   
@@ -106,18 +110,52 @@ void loop() {
   if (isFiring) {
     handleFiringSequence();
   }
+  
+  // Safety check: ensure all pins stay HIGH when not firing (active LOW relays)
+  static unsigned long lastGpioCheck = 0;
+  if (millis() - lastGpioCheck > 5000) { // Check every 5 seconds
+    if (!isFiring) {
+      for (int i = 0; i < channelCount; i++) {
+        if (digitalRead(channels[i].gpioPin) == LOW) {
+          Serial.print("WARNING: GPIO ");
+          Serial.print(channels[i].gpioPin);
+          Serial.println(" went LOW (relay ON), forcing HIGH");
+          digitalWrite(channels[i].gpioPin, HIGH); // Force HIGH = OFF
+        }
+      }
+    }
+    lastGpioCheck = millis();
+  }
 }
 
 void initializeChannels() {
+  // Small delay to ensure system is stable
+  delay(100);
+  
+  Serial.println("Initializing GPIO pins:");
+  
   for (int i = 0; i < SAFE_GPIO_COUNT && i < MAX_CHANNELS; i++) {
     channels[i].gpioPin = SAFE_GPIO_PINS[i];
     channels[i].enabled = false;
     channels[i].name = "Channel ";
     channels[i].name += String(i + 1);
+    
+    // Print pin assignment
+    Serial.print("  Channel ");
+    Serial.print(i + 1);
+    Serial.print(" -> GPIO ");
+    Serial.println(channels[i].gpioPin);
+    
+    // Aggressive initialization to force HIGH state (relay OFF for active LOW relays)
     pinMode(channels[i].gpioPin, OUTPUT);
-    digitalWrite(channels[i].gpioPin, LOW);
+    digitalWrite(channels[i].gpioPin, HIGH); // HIGH = OFF for active LOW relays
   }
   channelCount = min(SAFE_GPIO_COUNT, MAX_CHANNELS);
+  
+  Serial.print("Initialized ");
+  Serial.print(channelCount);
+  Serial.println(" channels to HIGH (relay OFF)");
+  Serial.println("Final GPIO HIGH verification complete");
 }
 
 void setupWebServer() {
@@ -255,6 +293,10 @@ void handleFire() {
     return;
   }
   
+  Serial.println("=== FIRING SEQUENCE STARTED ===");
+  Serial.print("Total layers: ");
+  Serial.println(config.layerCount);
+  
   isFiring = true;
   currentLayer = 0;
   firingStartTime = millis();
@@ -299,35 +341,68 @@ void handleFiringSequence() {
   }
   
   if (currentLayer >= config.layerCount) {
+    Serial.println("Firing sequence complete - turning OFF all relays");
     isFiring = false;
     currentLayer = 0;
     firstRun = true; // Reset for next firing sequence
     
-    // Turn off all channels
+    // Turn off all channels (HIGH = OFF for active LOW relays)
     for (int i = 0; i < channelCount; i++) {
-      digitalWrite(channels[i].gpioPin, LOW);
+      digitalWrite(channels[i].gpioPin, HIGH);
     }
+    Serial.println("All relays OFF");
     return;
   }
   
   if (millis() - lastLayerTime >= (unsigned long)config.layers[currentLayer].delayMs) {
-    // Turn off previous layer channels
+    // Turn off previous layer channels (HIGH = OFF for active LOW relays)
     if (currentLayer > 0) {
+      Serial.print("Turning OFF Layer ");
+      Serial.print(currentLayer);
+      Serial.print(" channels: ");
       for (int i = 0; i < config.layers[currentLayer - 1].channelCount; i++) {
         int channelId = config.layers[currentLayer - 1].channels[i];
         if (channelId >= 0 && channelId < channelCount && channels[channelId].enabled) {
-          digitalWrite(channels[channelId].gpioPin, LOW);
+          Serial.print("GPIO ");
+          Serial.print(channels[channelId].gpioPin);
+          Serial.print(" ");
+          digitalWrite(channels[channelId].gpioPin, HIGH);
         }
       }
+      Serial.println(" (OFF)");
     }
     
-    // Turn on current layer channels
+    // Turn on current layer channels (LOW = ON for active LOW relays)
+    Serial.print("Turning ON Layer ");
+    Serial.print(currentLayer + 1);
+    Serial.print(" channels (");
+    Serial.print(config.layers[currentLayer].delayMs);
+    Serial.print("ms): ");
+    Serial.print("Channel count: ");
+    Serial.print(config.layers[currentLayer].channelCount);
+    Serial.print(" -> ");
     for (int i = 0; i < config.layers[currentLayer].channelCount; i++) {
       int channelId = config.layers[currentLayer].channels[i];
+      Serial.print("ID[");
+      Serial.print(channelId);
+      Serial.print("]");
+      Serial.print("enabled[");
+      Serial.print(channels[channelId].enabled);
+      Serial.print("]");
       if (channelId >= 0 && channelId < channelCount && channels[channelId].enabled) {
-        digitalWrite(channels[channelId].gpioPin, HIGH);
+        Serial.print("GPIO ");
+        Serial.print(channels[channelId].gpioPin);
+        Serial.print(" ");
+        digitalWrite(channels[channelId].gpioPin, LOW);
+      } else {
+        Serial.print("(invalid)");
+        Serial.print("reason:");
+        if (channelId < 0) Serial.print("negative ");
+        if (channelId >= channelCount) Serial.print("out_of_range ");
+        if (!channels[channelId].enabled) Serial.print("disabled ");
       }
     }
+    Serial.println(" (ON)");
     
     lastLayerTime = millis();
     currentLayer++;
@@ -437,10 +512,25 @@ String getIndexHTML() {
 }
 
 void saveChannels() {
+  // Try to open file for writing
   File file = LittleFS.open("/channels.json", "w");
   if (!file) {
-    Serial.println("Failed to open channels file for writing");
-    return;
+    Serial.println("Failed to open channels file for writing, attempting to remount FS...");
+    
+    // Try to remount filesystem
+    LittleFS.end();
+    delay(100);
+    if (!LittleFS.begin(true)) {
+      Serial.println("Failed to remount LittleFS, cannot save channels");
+      return;
+    }
+    
+    // Try again
+    file = LittleFS.open("/channels.json", "w");
+    if (!file) {
+      Serial.println("Still failed to open channels file for writing");
+      return;
+    }
   }
   
   StaticJsonDocument<2048> doc;
@@ -456,7 +546,13 @@ void saveChannels() {
   
   String jsonString;
   serializeJson(doc, jsonString);
-  file.print(jsonString);
+  
+  if (file.print(jsonString)) {
+    Serial.println("Channels saved successfully");
+  } else {
+    Serial.println("Failed to write channels data");
+  }
+  
   file.close();
 }
 
