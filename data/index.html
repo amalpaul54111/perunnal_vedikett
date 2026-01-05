@@ -350,6 +350,45 @@
         .add-channel-select:hover {
             border-color: #007bff;
         }
+        
+        .node-section {
+            margin-bottom: 25px;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        
+        .node-header {
+            padding: 15px 20px;
+            font-weight: bold;
+            color: white;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .node-header.master {
+            background: linear-gradient(135deg, #28a745 0%, #20c997 100%);
+        }
+        
+        .node-header.slave {
+            background: linear-gradient(135deg, #007bff 0%, #0056b3 100%);
+        }
+        
+        .node-content {
+            background: white;
+            padding: 20px;
+        }
+        
+        .node-icon {
+            font-size: 1.2em;
+        }
+        
+        .node-status {
+            margin-left: auto;
+            font-size: 0.9em;
+            opacity: 0.9;
+        }
     </style>
 </head>
 <body>
@@ -362,7 +401,7 @@
         <div class="main-content">
             <div class="section">
                 <h2>🔧 Channel Configuration</h2>
-                <div class="channels-grid" id="channelsGrid"></div>
+                <div id="nodeSections"></div>
             </div>
             
             <div class="section">
@@ -434,36 +473,86 @@
         }
 
         function renderChannels() {
-            const grid = document.getElementById('channelsGrid');
-            grid.innerHTML = '';
+            const container = document.getElementById('nodeSections');
+            container.innerHTML = '';
             
             console.log('Rendering channels:', channels);
             
-            channels.channels.forEach((channel, index) => {
-                // Skip undefined channels
-                if (!channel || channel.gpioPin === undefined) {
-                    console.log(`Skipping undefined channel at index ${index}:`, channel);
-                    return;
-                }
+            // Group channels by node
+            const nodes = {};
+            
+            if (channels.channels) {
+                channels.channels.forEach((channel, index) => {
+                    // Skip undefined channels
+                    if (!channel || channel.gpioPin === undefined) {
+                        console.log(`Skipping undefined channel at index ${index}:`, channel);
+                        return;
+                    }
+                    
+                    const nodeId = channel.slaveId;
+                    const nodeKey = nodeId === -1 ? 'master' : `slave_${nodeId}`;
+                    
+                    if (!nodes[nodeKey]) {
+                        nodes[nodeKey] = {
+                            type: nodeId === -1 ? 'master' : 'slave',
+                            id: nodeId,
+                            name: nodeId === -1 ? 'Master Controller' : `Slave ${nodeId}`,
+                            channels: []
+                        };
+                    }
+                    
+                    nodes[nodeKey].channels.push({
+                        ...channel,
+                        index: index
+                    });
+                });
+            }
+            
+            // Render each node section
+            Object.keys(nodes).forEach(nodeKey => {
+                const node = nodes[nodeKey];
+                const nodeSection = document.createElement('div');
+                nodeSection.className = 'node-section';
                 
-                console.log(`Rendering channel ${index}:`, channel);
-                
-                const card = document.createElement('div');
-                card.className = `channel-card ${channel.enabled ? 'enabled' : ''}`;
-                card.innerHTML = `
-                    <div class="channel-header">
-                        <span class="channel-name">${channel.name || 'Channel ' + (index + 1)}</span>
-                        <span class="gpio-pin">GPIO ${channel.gpioPin}</span>
-                    </div>
-                    <input type="text" value="${channel.name || ''}" placeholder="Channel name" 
-                           onchange="updateChannelName(${index}, this.value)">
-                    <label class="toggle-switch">
-                        <input type="checkbox" ${channel.enabled ? 'checked' : ''} 
-                               onchange="toggleChannel(${index}, this.checked)">
-                        <span class="slider"></span>
-                    </label>
+                const nodeHeader = document.createElement('div');
+                nodeHeader.className = `node-header ${node.type}`;
+                nodeHeader.innerHTML = `
+                    <span class="node-icon">${node.type === 'master' ? '🎛️' : '📡'}</span>
+                    <span>${node.name}</span>
+                    <span class="node-status">${node.channels.length} channels</span>
                 `;
-                grid.appendChild(card);
+                
+                const nodeContent = document.createElement('div');
+                nodeContent.className = 'node-content';
+                
+                const channelsGrid = document.createElement('div');
+                channelsGrid.className = 'channels-grid';
+                
+                node.channels.forEach(channel => {
+                    console.log(`Rendering channel ${channel.index}:`, channel);
+                    
+                    const card = document.createElement('div');
+                    card.className = `channel-card ${channel.enabled ? 'enabled' : ''}`;
+                    card.innerHTML = `
+                        <div class="channel-header">
+                            <span class="channel-name">${channel.name || 'Channel ' + (channel.index + 1)}</span>
+                            <span class="gpio-pin">GPIO ${channel.gpioPin}</span>
+                        </div>
+                        <input type="text" value="${channel.name || ''}" placeholder="Channel name" 
+                               onchange="updateChannelName(${channel.index}, this.value)">
+                        <label class="toggle-switch">
+                            <input type="checkbox" ${channel.enabled ? 'checked' : ''} 
+                                   onchange="toggleChannel(${channel.index}, this.checked)">
+                            <span class="slider"></span>
+                        </label>
+                    `;
+                    channelsGrid.appendChild(card);
+                });
+                
+                nodeContent.appendChild(channelsGrid);
+                nodeSection.appendChild(nodeHeader);
+                nodeSection.appendChild(nodeContent);
+                container.appendChild(nodeSection);
             });
         }
 
@@ -582,8 +671,8 @@
 
         function toggleChannel(index, enabled) {
             channels.channels[index].enabled = enabled;
-            const card = document.querySelectorAll('.channel-card')[index];
-            card.classList.toggle('enabled', enabled);
+            // Re-render to update the card styling
+            renderChannels();
         }
 
         function updateChannelName(index, name) {

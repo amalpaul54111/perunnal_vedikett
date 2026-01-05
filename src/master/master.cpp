@@ -246,11 +246,25 @@ void checkSlaveHeartbeats() {
 
 void sendToSlave(int slaveId, MessageType type, int channelId, bool state) {
   if (slaveId < 0 || slaveId >= MAX_SLAVES || !config.slaves[slaveId].connected) {
+    Serial.print("Cannot send to slave ");
+    Serial.print(slaveId);
+    Serial.println(" - not connected");
     return;
   }
   
   // Convert global channel ID to local slave channel ID
   int localChannelId = channelId - (MASTER_GPIO_COUNT + (slaveId * SLAVE_GPIO_COUNT));
+  
+  Serial.print("Sending to slave ");
+  Serial.print(slaveId);
+  Serial.print(" (IP: ");
+  Serial.print(config.slaves[slaveId].ip);
+  Serial.print(") - Channel: ");
+  Serial.print(localChannelId);
+  Serial.print(", Type: ");
+  Serial.print(type);
+  Serial.print(", State: ");
+  Serial.println(state);
   
   WiFiClient client;
   if (client.connect(config.slaves[slaveId].ip.c_str(), 80)) {
@@ -270,7 +284,29 @@ void sendToSlave(int slaveId, MessageType type, int channelId, bool state) {
                  "Connection: close\r\n\r\n" +
                  jsonString);
     
+    // Wait for response
+    unsigned long timeout = millis();
+    while (client.available() == 0) {
+      if (millis() - timeout > 2000) {
+        Serial.println("Client timeout!");
+        client.stop();
+        return;
+      }
+    }
+    
+    // Read response
+    while(client.available()) {
+      String line = client.readStringUntil('\r');
+      Serial.print("Slave response: ");
+      Serial.println(line);
+    }
+    
     client.stop();
+  } else {
+    Serial.print("Failed to connect to slave ");
+    Serial.print(slaveId);
+    Serial.print(" at ");
+    Serial.println(config.slaves[slaveId].ip);
   }
 }
 
@@ -364,8 +400,19 @@ void handleUpdateChannels() {
   JsonArray channelArray = doc["channels"];
   for (int i = 0; i < channelArray.size() && i < config.channelCount; i++) {
     JsonObject channel = channelArray[i];
-    config.channels[i].enabled = channel["enabled"];
-    config.channels[i].name = channel["name"].as<String>();
+    bool newEnabledState = channel["enabled"];
+    String newName = channel["name"].as<String>();
+    
+    // Check if enabled state changed for slave channels
+    if (config.channels[i].enabled != newEnabledState && config.channels[i].slaveId >= 0) {
+      // Send configuration update to slave
+      int slaveId = config.channels[i].slaveId;
+      int localChannelId = i - (MASTER_GPIO_COUNT + (slaveId * SLAVE_GPIO_COUNT));
+      sendToSlave(slaveId, MSG_CONFIG, localChannelId, newEnabledState);
+    }
+    
+    config.channels[i].enabled = newEnabledState;
+    config.channels[i].name = newName;
   }
   
   server.send(200, "application/json", "{\"status\":\"updated\"}");

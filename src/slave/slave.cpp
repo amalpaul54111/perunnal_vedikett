@@ -114,12 +114,20 @@ void loop() {
     lastHeartbeatTime = millis();
   }
   
-  // Check WiFi connection
+  // Check WiFi connection with more tolerant logic
+  static unsigned long disconnectStartTime = 0;
   if (WiFi.status() != WL_CONNECTED) {
-    if (config.connected) {
-      Serial.println("Lost connection to master!");
-      config.connected = false;
-      emergencyStop();
+    if (disconnectStartTime == 0) {
+      disconnectStartTime = millis();
+    }
+    
+    // Only trigger emergency stop after 5 seconds of disconnection
+    if (millis() - disconnectStartTime > 5000) {
+      if (config.connected) {
+        Serial.println("Lost connection to master for 5+ seconds!");
+        config.connected = false;
+        emergencyStop();
+      }
     }
     
     // Try to reconnect
@@ -130,6 +138,7 @@ void loop() {
       lastReconnectAttempt = millis();
     }
   } else {
+    disconnectStartTime = 0; // Reset timer when reconnected
     if (!config.connected) {
       Serial.println("Reconnected to master!");
       config.connected = true;
@@ -226,6 +235,10 @@ void setupWebServer() {
   server.on("/", HTTP_GET, handleRoot);
   server.on("/command", HTTP_POST, handleCommand);
   server.on("/status", HTTP_GET, handleStatus);
+  server.on("/test", HTTP_GET, []() {
+    Serial.println("Test endpoint accessed - slave web server is working!");
+    server.send(200, "text/plain", "Slave web server is working!");
+  });
   server.onNotFound(handleNotFound);
 }
 
@@ -236,9 +249,13 @@ void handleRoot() {
 
 void handleCommand() {
   String body = server.arg("plain");
+  Serial.print("Received command: ");
+  Serial.println(body);
+  
   StaticJsonDocument<200> doc;
   
   if (deserializeJson(doc, body) != DeserializationError::Ok) {
+    Serial.println("Invalid JSON received");
     server.send(400, "application/json", "{\"error\":\"Invalid JSON\"}");
     return;
   }
@@ -246,6 +263,13 @@ void handleCommand() {
   MessageType type = doc["type"];
   int channelId = doc["channelId"] | -1;
   bool state = doc["state"] | false;
+  
+  Serial.print("Processing command - Type: ");
+  Serial.print(type);
+  Serial.print(", Channel: ");
+  Serial.print(channelId);
+  Serial.print(", State: ");
+  Serial.println(state);
   
   switch (type) {
     case MSG_FIRE:
@@ -257,16 +281,37 @@ void handleCommand() {
         }
         server.send(200, "application/json", "{\"status\":\"ok\"}");
       } else {
+        Serial.print("Invalid channel ID: ");
+        Serial.println(channelId);
+        server.send(400, "application/json", "{\"error\":\"Invalid channel\"}");
+      }
+      break;
+      
+    case MSG_CONFIG:
+      if (channelId >= 0 && channelId < config.channelCount) {
+        config.channels[channelId].enabled = state;
+        Serial.print("Channel ");
+        Serial.print(channelId);
+        Serial.print(" (GPIO ");
+        Serial.print(config.channels[channelId].gpioPin);
+        Serial.println(") enabled state updated to: " + String(state ? "true" : "false"));
+        server.send(200, "application/json", "{\"status\":\"ok\"}");
+      } else {
+        Serial.print("Invalid channel ID for config: ");
+        Serial.println(channelId);
         server.send(400, "application/json", "{\"error\":\"Invalid channel\"}");
       }
       break;
       
     case MSG_STOP:
+      Serial.println("Received STOP command");
       emergencyStop();
       server.send(200, "application/json", "{\"status\":\"stopped\"}");
       break;
       
     default:
+      Serial.print("Unknown command type: ");
+      Serial.println(type);
       server.send(400, "application/json", "{\"error\":\"Unknown command\"}");
       break;
   }
@@ -309,6 +354,12 @@ void turnChannelOn(int channelId) {
       Serial.print(" (GPIO ");
       Serial.print(config.channels[channelId].gpioPin);
       Serial.println(") turned ON");
+    } else {
+      Serial.print("Channel ");
+      Serial.print(channelId);
+      Serial.print(" (GPIO ");
+      Serial.print(config.channels[channelId].gpioPin);
+      Serial.println(") NOT fired - channel disabled");
     }
   }
 }
