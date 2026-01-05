@@ -176,13 +176,17 @@ void discoverSlaves() {
     // Parse discovery message
     StaticJsonDocument<200> doc;
     if (deserializeJson(doc, packetBuffer) == DeserializationError::Ok) {
-      if (doc["type"].as<int>() == MSG_DISCOVERY) {
+      int messageType = doc["type"].as<int>();
+      
+      if (messageType == MSG_DISCOVERY) {
         int slaveId = doc["slaveId"];
         String slaveName = doc["name"];
         String slaveIP = udp.remoteIP().toString();
         
         // Register slave
         if (slaveId >= 0 && slaveId < MAX_SLAVES) {
+          bool wasAlreadyConnected = config.slaves[slaveId].connected;
+          
           config.slaves[slaveId].ip = slaveIP;
           config.slaves[slaveId].name = slaveName;
           config.slaves[slaveId].connected = true;
@@ -196,19 +200,30 @@ void discoverSlaves() {
           Serial.print(slaveIP);
           Serial.println(")");
           
-          // Add slave channels to channel list
-          int channelIndex = config.channelCount;
-          for (int i = 0; i < SLAVE_GPIO_COUNT; i++) {
-            if (channelIndex < MAX_CHANNELS * (MAX_SLAVES + 1)) {
-              config.channels[channelIndex].gpioPin = SLAVE_GPIO_PINS[i];
-              config.channels[channelIndex].enabled = false;
-              config.channels[channelIndex].name = "Slave" + String(slaveId) + " CH" + String(i + 1);
-              config.channels[channelIndex].slaveId = slaveId;
-              channelIndex++;
+          // Add slave channels to channel list only if this is the first discovery
+          if (!wasAlreadyConnected) {
+            int channelIndex = config.channelCount;
+            for (int i = 0; i < SLAVE_GPIO_COUNT; i++) {
+              if (channelIndex < MAX_CHANNELS * (MAX_SLAVES + 1)) {
+                config.channels[channelIndex].gpioPin = SLAVE_GPIO_PINS[i];
+                config.channels[channelIndex].enabled = false;
+                config.channels[channelIndex].name = "Slave" + String(slaveId) + " CH" + String(i + 1);
+                config.channels[channelIndex].slaveId = slaveId;
+                channelIndex++;
+              }
             }
+            config.channelCount = channelIndex;
+            config.slaveCount++;
           }
-          config.channelCount = channelIndex;
-          config.slaveCount++;
+        }
+      } else if (messageType == MSG_HEARTBEAT) {
+        int slaveId = doc["slaveId"];
+        String slaveIP = udp.remoteIP().toString();
+        
+        // Update slave heartbeat
+        if (slaveId >= 0 && slaveId < MAX_SLAVES && config.slaves[slaveId].connected) {
+          config.slaves[slaveId].lastHeartbeat = millis();
+          config.slaves[slaveId].ip = slaveIP; // Update IP in case it changed
         }
       }
     }
@@ -234,11 +249,14 @@ void sendToSlave(int slaveId, MessageType type, int channelId, bool state) {
     return;
   }
   
+  // Convert global channel ID to local slave channel ID
+  int localChannelId = channelId - (MASTER_GPIO_COUNT + (slaveId * SLAVE_GPIO_COUNT));
+  
   WiFiClient client;
   if (client.connect(config.slaves[slaveId].ip.c_str(), 80)) {
     StaticJsonDocument<200> doc;
     doc["type"] = type;
-    doc["channelId"] = channelId;
+    doc["channelId"] = localChannelId;
     doc["state"] = state;
     doc["timestamp"] = millis();
     

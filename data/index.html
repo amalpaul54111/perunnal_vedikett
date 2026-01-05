@@ -411,7 +411,10 @@
         async function loadChannels() {
             try {
                 const response = await fetch('/channels');
-                channels = await response.json();
+                const data = await response.json();
+                console.log('Raw channel data from server:', data);
+                channels = data;
+                console.log('Channels loaded:', channels);
                 renderChannels();
             } catch (error) {
                 console.error('Error loading channels:', error);
@@ -468,11 +471,28 @@
             const container = document.getElementById('layersContainer');
             container.innerHTML = '';
             
+            console.log('Rendering layers, config:', config);
+            console.log('Available channels:', channels);
+            
             config.layers.forEach((layer, index) => {
                 const layerDiv = document.createElement('div');
                 layerDiv.className = 'layer';
                 layerDiv.draggable = true;
                 layerDiv.dataset.layerIndex = index;
+                
+                // Simple approach: create options from all enabled channels not in this layer
+                let optionsHtml = '<option value="">+ Add Channel</option>';
+                
+                if (channels.channels) {
+                    channels.channels.forEach((channel, channelIndex) => {
+                        if (channel && channel.enabled && !layer.channels.includes(channelIndex)) {
+                            console.log(`Adding option for channel ${channelIndex}:`, channel);
+                            optionsHtml += `<option value="${channelIndex}">${channel.name || 'Channel ' + (channelIndex + 1)} (GPIO ${channel.gpioPin})</option>`;
+                        }
+                    });
+                }
+                
+                console.log(`Layer ${index} options HTML:`, optionsHtml);
                 
                 layerDiv.innerHTML = `
                     <div class="layer-header">
@@ -488,15 +508,10 @@
                     <div class="layer-channels">
                         ${layer.channels.map(channelId => {
                             const channel = channels.channels[channelId];
-                            return channel ? `<span class="channel-tag" onclick="toggleChannelInLayer(${index}, ${channelId})">${channel.name}</span>` : '';
+                            return channel ? `<span class="channel-tag" onclick="toggleChannelInLayer(${index}, ${channelId})">${channel.name || 'Channel ' + (channelId + 1)}</span>` : '';
                         }).join('')}
                         <select class="add-channel-select" onchange="addChannelToLayer(${index}, this.value); this.value='';">
-                            <option value="">+ Add Channel</option>
-                            ${channels.channels.filter((channel, channelId) => 
-                                channel && !layer.channels.includes(channelId)
-                            ).map((channel, channelId) => 
-                                `<option value="${channelId}">${channel.name} (GPIO ${channel.gpioPin})</option>`
-                            ).join('')}
+                            ${optionsHtml}
                         </select>
                     </div>
                 `;
