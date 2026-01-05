@@ -174,7 +174,7 @@ void discoverSlaves() {
     }
     
     // Parse discovery message
-    StaticJsonDocument<200> doc;
+    StaticJsonDocument<512> doc;
     if (deserializeJson(doc, packetBuffer) == DeserializationError::Ok) {
       int messageType = doc["type"].as<int>();
       
@@ -203,14 +203,27 @@ void discoverSlaves() {
           // Add slave channels to channel list only if this is the first discovery
           if (!wasAlreadyConnected) {
             int channelIndex = config.channelCount;
-            for (int i = 0; i < SLAVE_GPIO_COUNT; i++) {
-              if (channelIndex < MAX_CHANNELS * (MAX_SLAVES + 1)) {
-                config.channels[channelIndex].gpioPin = SLAVE_GPIO_PINS[i];
-                config.channels[channelIndex].enabled = false;
+            
+            // Use GPIO pins sent by slave
+            JsonArray gpioPins = doc["gpioPins"];
+            
+            // Check if slave sent pin names (for ESP8266)
+            JsonArray pinNames = doc["pinNames"];
+            bool hasPinNames = !pinNames.isNull();
+            
+            for (int i = 0; i < gpioPins.size() && channelIndex < MAX_CHANNELS * (MAX_SLAVES + 1); i++) {
+              config.channels[channelIndex].gpioPin = gpioPins[i];
+              config.channels[channelIndex].enabled = false;
+              
+              // Use D-pin name if available, otherwise use GPIO number
+              if (hasPinNames && i < pinNames.size()) {
+                config.channels[channelIndex].name = "Slave" + String(slaveId) + " " + pinNames[i].as<String>();
+              } else {
                 config.channels[channelIndex].name = "Slave" + String(slaveId) + " CH" + String(i + 1);
-                config.channels[channelIndex].slaveId = slaveId;
-                channelIndex++;
               }
+              
+              config.channels[channelIndex].slaveId = slaveId;
+              channelIndex++;
             }
             config.channelCount = channelIndex;
             config.slaveCount++;

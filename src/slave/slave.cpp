@@ -1,12 +1,20 @@
+#ifdef ESP8266
+#include <ESP8266WiFi.h>
+#include <ESP8266WebServer.h>
+#else
 #include <WiFi.h>
 #include <WebServer.h>
+#endif
 #include <ArduinoJson.h>
 #include <LittleFS.h>
-#include <HTTPClient.h>
 #include <WiFiUdp.h>
 #include "../common.h"
 
+#ifdef ESP8266
+ESP8266WebServer server(80);
+#else
 WebServer server(80);
+#endif
 WiFiUDP udp;
 
 // Slave configuration
@@ -47,9 +55,19 @@ void setup() {
   Serial.begin(115200);
   delay(1000);
   
+#ifdef ESP8266
+  Serial.println("=== ESP8266 FIRING SYSTEM SLAVE ===");
+#else
   Serial.println("=== ESP32 FIRING SYSTEM SLAVE ===");
+#endif
   
   // Initialize LittleFS
+#ifdef ESP8266
+  if (!LittleFS.begin()) {
+    Serial.println("Failed to mount LittleFS");
+    return;
+  }
+#else
   if (!LittleFS.begin(true)) {
     Serial.println("Failed to mount LittleFS, attempting to format...");
     if (!LittleFS.begin(true)) {
@@ -57,6 +75,7 @@ void setup() {
       return;
     }
   }
+#endif
   Serial.println("LittleFS mounted successfully");
   
   // Initialize slave
@@ -200,11 +219,26 @@ void broadcastDiscovery() {
     return;
   }
   
-  StaticJsonDocument<200> doc;
+  StaticJsonDocument<512> doc;
   doc["type"] = (int)MSG_DISCOVERY;
   doc["slaveId"] = config.slaveId;
   doc["name"] = config.slaveName;
   doc["ip"] = WiFi.localIP().toString();
+  
+  // Include GPIO pins being used
+  JsonArray gpioPins = doc.createNestedArray("gpioPins");
+  for (int i = 0; i < config.channelCount; i++) {
+    gpioPins.add(config.channels[i].gpioPin);
+  }
+  
+  // Include D-pin names for ESP8266 (for web UI display)
+#ifdef ESP8266
+  JsonArray pinNames = doc.createNestedArray("pinNames");
+  const char* esp8266PinNames[] = {"D1", "D2", "D4", "D5", "D6", "D7", "D8", "D0", "RX"};
+  for (int i = 0; i < config.channelCount && i < 9; i++) {
+    pinNames.add(esp8266PinNames[i]);
+  }
+#endif
   
   String jsonString;
   serializeJson(doc, jsonString);
@@ -404,7 +438,7 @@ void loadConfiguration() {
   }
   
   JsonArray channels = doc["channels"];
-  for (int i = 0; i < channels.size() && i < config.channelCount; i++) {
+  for (int i = 0; i < (int)channels.size() && i < config.channelCount; i++) {
     JsonObject channel = channels[i];
     config.channels[i].enabled = channel["enabled"] | false;
     if (channel["name"].is<String>()) {
@@ -415,8 +449,13 @@ void loadConfiguration() {
 
 void setDefaultConfiguration() {
   // Set slave ID based on last octet of MAC (for uniqueness)
+#ifdef ESP8266
+  String mac = WiFi.macAddress();
+  config.slaveId = strtol(mac.substring(12, 14).c_str(), NULL, 16);
+#else
   uint64_t mac = ESP.getEfuseMac();
   config.slaveId = (mac >> 40) & 0xFF; // Use last byte of MAC
+#endif
   config.slaveId = config.slaveId % MAX_SLAVES; // Ensure within range
   
   char nameBuffer[20];

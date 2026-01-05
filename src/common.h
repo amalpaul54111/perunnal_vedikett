@@ -21,7 +21,11 @@
 #define MAX_LAYERS 32
 
 // GPIO pins for slaves (can be different per slave)
-const int SLAVE_GPIO_PINS[] = {16, 17, 21, 23, 25, 26, 27, 32, 33};
+#ifdef ESP8266
+const int SLAVE_GPIO_PINS[] = {0, 2, 4, 5, 12, 13, 14, 15, 16}; // ESP8266 compatible pins
+#else
+const int SLAVE_GPIO_PINS[] = {16, 17, 21, 23, 25, 26, 27, 32, 33}; // ESP32 pins
+#endif
 const int SLAVE_GPIO_COUNT = 9;
 
 // Message types for master-slave communication
