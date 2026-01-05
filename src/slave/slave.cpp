@@ -254,13 +254,10 @@ void handleRoot() {
 
 void handleCommand() {
   String body = server.arg("plain");
-  Serial.print("Received command: ");
-  Serial.println(body);
   
   StaticJsonDocument<200> doc;
   
   if (deserializeJson(doc, body) != DeserializationError::Ok) {
-    Serial.println("Invalid JSON received");
     server.send(400, "application/json", "{\"error\":\"Invalid JSON\"}");
     return;
   }
@@ -268,13 +265,6 @@ void handleCommand() {
   MessageType type = doc["type"];
   int channelId = doc["channelId"] | -1;
   bool state = doc["state"] | false;
-  
-  Serial.print("Processing command - Type: ");
-  Serial.print(type);
-  Serial.print(", Channel: ");
-  Serial.print(channelId);
-  Serial.print(", State: ");
-  Serial.println(state);
   
   switch (type) {
     case MSG_FIRE:
@@ -286,8 +276,6 @@ void handleCommand() {
         }
         server.send(200, "application/json", "{\"status\":\"ok\"}");
       } else {
-        Serial.print("Invalid channel ID: ");
-        Serial.println(channelId);
         server.send(400, "application/json", "{\"error\":\"Invalid channel\"}");
       }
       break;
@@ -295,28 +283,18 @@ void handleCommand() {
     case MSG_CONFIG:
       if (channelId >= 0 && channelId < config.channelCount) {
         config.channels[channelId].enabled = state;
-        Serial.print("Channel ");
-        Serial.print(channelId);
-        Serial.print(" (GPIO ");
-        Serial.print(config.channels[channelId].gpioPin);
-        Serial.println(") enabled state updated to: " + String(state ? "true" : "false"));
         server.send(200, "application/json", "{\"status\":\"ok\"}");
       } else {
-        Serial.print("Invalid channel ID for config: ");
-        Serial.println(channelId);
         server.send(400, "application/json", "{\"error\":\"Invalid channel\"}");
       }
       break;
       
     case MSG_STOP:
-      Serial.println("Received STOP command");
       emergencyStop();
       server.send(200, "application/json", "{\"status\":\"stopped\"}");
       break;
       
     default:
-      Serial.print("Unknown command type: ");
-      Serial.println(type);
       server.send(400, "application/json", "{\"error\":\"Unknown command\"}");
       break;
   }
@@ -354,17 +332,6 @@ void turnChannelOn(int channelId) {
     if (config.channels[channelId].enabled) {
       digitalWrite(config.channels[channelId].gpioPin, LOW); // LOW = ON
       isFiring = true;
-      Serial.print("Channel ");
-      Serial.print(channelId);
-      Serial.print(" (GPIO ");
-      Serial.print(config.channels[channelId].gpioPin);
-      Serial.println(") turned ON");
-    } else {
-      Serial.print("Channel ");
-      Serial.print(channelId);
-      Serial.print(" (GPIO ");
-      Serial.print(config.channels[channelId].gpioPin);
-      Serial.println(") NOT fired - channel disabled");
     }
   }
 }
@@ -372,11 +339,6 @@ void turnChannelOn(int channelId) {
 void turnChannelOff(int channelId) {
   if (channelId >= 0 && channelId < config.channelCount) {
     digitalWrite(config.channels[channelId].gpioPin, HIGH); // HIGH = OFF
-    Serial.print("Channel ");
-    Serial.print(channelId);
-    Serial.print(" (GPIO ");
-    Serial.print(config.channels[channelId].gpioPin);
-    Serial.println(") turned OFF");
   }
 }
 

@@ -246,9 +246,6 @@ void checkSlaveHeartbeats() {
 
 void sendToSlave(int slaveId, MessageType type, int channelId, bool state) {
   if (slaveId < 0 || slaveId >= MAX_SLAVES || !config.slaves[slaveId].connected) {
-    Serial.print("Cannot send to slave ");
-    Serial.print(slaveId);
-    Serial.println(" - not connected");
     return;
   }
   
@@ -265,36 +262,13 @@ void sendToSlave(int slaveId, MessageType type, int channelId, bool state) {
   }
   
   if (slaveFirstChannelIndex == -1) {
-    Serial.print("No channels found for slave ");
-    Serial.println(slaveId);
     return;
   }
   
   localChannelId = channelId - slaveFirstChannelIndex;
   
-  Serial.print("Global channel ID: ");
-  Serial.print(channelId);
-  Serial.print(", Slave first channel index: ");
-  Serial.print(slaveFirstChannelIndex);
-  Serial.print(", Local channel ID: ");
-  Serial.println(localChannelId);
-  
-  Serial.print("Sending to slave ");
-  Serial.print(slaveId);
-  Serial.print(" (IP: ");
-  Serial.print(config.slaves[slaveId].ip);
-  Serial.print(") - Channel: ");
-  Serial.print(localChannelId);
-  Serial.print(", Type: ");
-  Serial.print(type);
-  Serial.print(", State: ");
-  Serial.println(state);
-  
   // Validate local channel ID
   if (localChannelId < 0 || localChannelId >= SLAVE_GPIO_COUNT) {
-    Serial.print("Invalid local channel ID: ");
-    Serial.print(localChannelId);
-    Serial.println(" - skipping command");
     return;
   }
   
@@ -316,29 +290,21 @@ void sendToSlave(int slaveId, MessageType type, int channelId, bool state) {
                  "Connection: close\r\n\r\n" +
                  jsonString);
     
-    // Wait for response
-    unsigned long timeout = millis();
-    while (client.available() == 0) {
-      if (millis() - timeout > 2000) {
-        Serial.println("Client timeout!");
-        client.stop();
-        return;
+    // Minimal timeout for firing commands
+    if (type == MSG_FIRE || type == MSG_STOP) {
+      unsigned long timeout = millis();
+      while (client.available() == 0 && millis() - timeout < 500) {
+        // Wait max 500ms for response
+      }
+    } else {
+      // Longer timeout for config commands
+      unsigned long timeout = millis();
+      while (client.available() == 0 && millis() - timeout < 1000) {
+        // Wait max 1s for response
       }
     }
     
-    // Read response
-    while(client.available()) {
-      String line = client.readStringUntil('\r');
-      Serial.print("Slave response: ");
-      Serial.println(line);
-    }
-    
     client.stop();
-  } else {
-    Serial.print("Failed to connect to slave ");
-    Serial.print(slaveId);
-    Serial.print(" at ");
-    Serial.println(config.slaves[slaveId].ip);
   }
 }
 
@@ -619,10 +585,10 @@ void handleFiringSequence() {
         if (channelId >= 0 && channelId < config.channelCount) {
           int slaveId = config.channels[channelId].slaveId;
           if (slaveId == -1) {
-            // Master channel
+            // Master channel - turn on immediately
             digitalWrite(config.channels[channelId].gpioPin, LOW);
           } else {
-            // Slave channel
+            // Slave channel - send command without waiting
             sendToSlave(slaveId, MSG_FIRE, channelId, true);
           }
         }
@@ -640,10 +606,10 @@ void handleFiringSequence() {
           if (channelId >= 0 && channelId < config.channelCount) {
             int slaveId = config.channels[channelId].slaveId;
             if (slaveId == -1) {
-              // Master channel
+              // Master channel - turn off immediately
               digitalWrite(config.channels[channelId].gpioPin, HIGH);
             } else {
-              // Slave channel
+              // Slave channel - send command without waiting
               sendToSlave(slaveId, MSG_FIRE, channelId, false);
             }
           }
