@@ -253,7 +253,31 @@ void sendToSlave(int slaveId, MessageType type, int channelId, bool state) {
   }
   
   // Convert global channel ID to local slave channel ID
-  int localChannelId = channelId - (MASTER_GPIO_COUNT + (slaveId * SLAVE_GPIO_COUNT));
+  int localChannelId = channelId;
+  
+  // Find the actual first channel index for this slave in the channels array
+  int slaveFirstChannelIndex = -1;
+  for (int i = 0; i < config.channelCount; i++) {
+    if (config.channels[i].slaveId == slaveId) {
+      slaveFirstChannelIndex = i;
+      break;
+    }
+  }
+  
+  if (slaveFirstChannelIndex == -1) {
+    Serial.print("No channels found for slave ");
+    Serial.println(slaveId);
+    return;
+  }
+  
+  localChannelId = channelId - slaveFirstChannelIndex;
+  
+  Serial.print("Global channel ID: ");
+  Serial.print(channelId);
+  Serial.print(", Slave first channel index: ");
+  Serial.print(slaveFirstChannelIndex);
+  Serial.print(", Local channel ID: ");
+  Serial.println(localChannelId);
   
   Serial.print("Sending to slave ");
   Serial.print(slaveId);
@@ -265,6 +289,14 @@ void sendToSlave(int slaveId, MessageType type, int channelId, bool state) {
   Serial.print(type);
   Serial.print(", State: ");
   Serial.println(state);
+  
+  // Validate local channel ID
+  if (localChannelId < 0 || localChannelId >= SLAVE_GPIO_COUNT) {
+    Serial.print("Invalid local channel ID: ");
+    Serial.print(localChannelId);
+    Serial.println(" - skipping command");
+    return;
+  }
   
   WiFiClient client;
   if (client.connect(config.slaves[slaveId].ip.c_str(), 80)) {
@@ -407,8 +439,16 @@ void handleUpdateChannels() {
     if (config.channels[i].enabled != newEnabledState && config.channels[i].slaveId >= 0) {
       // Send configuration update to slave
       int slaveId = config.channels[i].slaveId;
-      int localChannelId = i - (MASTER_GPIO_COUNT + (slaveId * SLAVE_GPIO_COUNT));
-      sendToSlave(slaveId, MSG_CONFIG, localChannelId, newEnabledState);
+      
+      Serial.print("Sending config update to slave ");
+      Serial.print(slaveId);
+      Serial.print(" - Global Channel: ");
+      Serial.print(i);
+      Serial.print(", Enabled: ");
+      Serial.println(newEnabledState);
+      
+      // Pass the global channel ID (i) to sendToSlave
+      sendToSlave(slaveId, MSG_CONFIG, i, newEnabledState);
     }
     
     config.channels[i].enabled = newEnabledState;

@@ -86,6 +86,11 @@ void setup() {
     Serial.println(WiFi.localIP());
     config.connected = true;
     config.masterIP = WiFi.gatewayIP().toString();
+    
+    // Send discovery broadcast immediately upon connection
+    Serial.println("Sending immediate discovery broadcast...");
+    broadcastDiscovery();
+    lastDiscoveryTime = millis();
   } else {
     Serial.println("\nFailed to connect to master!");
     config.connected = false;
