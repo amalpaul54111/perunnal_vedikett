@@ -21,7 +21,7 @@
 #define MAX_LAYERS 32
 
 // GPIO pins for slaves (can be different per slave)
-const int SLAVE_GPIO_PINS[] = {16, 17, 21, 23, 25, 26, 27, 32, 33};
+const int SLAVE_GPIO_PINS[] = {16, 17, 21, 23, 32, 33, 25, 26, 27};
 const int SLAVE_GPIO_COUNT = 9;
 
 // Message types for master-slave communication

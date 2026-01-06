@@ -671,8 +671,9 @@
 
         function toggleChannel(index, enabled) {
             channels.channels[index].enabled = enabled;
-            // Re-render to update the card styling
+            // Re-render to update the card styling and dropdown options
             renderChannels();
+            renderLayers(); // Re-render layers to update dropdown options
         }
 
         function updateChannelName(index, name) {
@@ -768,7 +769,7 @@
                     body: JSON.stringify(config)
                 });
                 
-                alert('Configuration saved successfully!');
+                console.log('Configuration saved successfully');
             } catch (error) {
                 console.error('Error saving configuration:', error);
                 alert('Error saving configuration');
